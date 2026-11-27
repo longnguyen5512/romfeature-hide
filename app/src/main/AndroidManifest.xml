@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Modern libxposed module: the entry class, scope and API level are declared in
+         META-INF/xposed/{java_init.list,scope.list,module.prop}; the name and
+         description shown by the manager come from label/description below. -->
+    <application
+        android:name=".ModuleApp"
+        android:description="@string/module_description"
+        android:label="ROM Feature Hide" />
+</manifest>
