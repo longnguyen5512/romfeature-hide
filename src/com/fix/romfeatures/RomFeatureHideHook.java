@@ -2,6 +2,7 @@ package com.fix.romfeatures;
 
 import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.PermissionGroupInfo;
 import android.content.pm.PermissionInfo;
@@ -17,6 +18,10 @@ import java.util.List;
 
 public class RomFeatureHideHook implements IXposedHookLoadPackage {
     private static final String TAG = "RomFeatureHide";
+    private static volatile Object sPmBase;
+    private static volatile java.lang.reflect.Method sGetPackagesForUidMethod;
+    private static final ThreadLocal<Boolean> sInUidVisibilityCheck =
+            ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private static boolean isCustomRomPrefix(String name) {
         if (name == null) return false;
@@ -25,12 +30,52 @@ public class RomFeatureHideHook implements IXposedHookLoadPackage {
                 || name.startsWith("org.omnirom.")
                 || name.startsWith("org.evolution.")
                 || name.startsWith("org.crdroid.")
+                || name.startsWith("com.crdroid.")
+                || name.startsWith("org.protonaosp.")
+                || name.startsWith("org.calyxos.")
                 || name.startsWith("com.libremobileos.")
                 || name.startsWith("com.android.axion.")
                 || name.startsWith("io.chaldeaprjkt.")
                 || name.equals("com.android.applocker")
                 || name.equals("com.chiller3.bcr")
                 || name.equals("com.android.frameworks.core.batterystatsviewer");
+    }
+
+    private static boolean isUidVisibleToCaller(int targetUid) {
+        int callingUid = Binder.getCallingUid();
+        if ((callingUid % 100000) < 10000) return true;
+        if ((targetUid % 100000) < 10000) return true;
+        if (targetUid == callingUid) return true;
+        if (Boolean.TRUE.equals(sInUidVisibilityCheck.get())) return true;
+
+        Object pmBase = sPmBase;
+        if (pmBase == null) {
+            try {
+                Class<?> smClass = Class.forName("android.os.ServiceManager");
+                pmBase = smClass.getMethod("getService", String.class).invoke(null, "package");
+                if (pmBase != null) sPmBase = pmBase;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (pmBase == null) return true;
+
+        sInUidVisibilityCheck.set(Boolean.TRUE);
+        try {
+            java.lang.reflect.Method m = sGetPackagesForUidMethod;
+            if (m == null) {
+                m = pmBase.getClass().getMethod("getPackagesForUid", int.class);
+                m.setAccessible(true);
+                sGetPackagesForUidMethod = m;
+            }
+            Object res = m.invoke(pmBase, targetUid);
+            if (!(res instanceof String[])) return false;
+            String[] pkgs = (String[]) res;
+            return pkgs.length > 0;
+        } catch (Throwable t) {
+            return true;
+        } finally {
+            sInUidVisibilityCheck.set(Boolean.FALSE);
+        }
     }
 
     private static boolean shouldFilterCaller() {
@@ -185,6 +230,33 @@ public class RomFeatureHideHook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             Log.w(TAG, "Failed to hook PermissionService.getAllPermissionGroups: " + t);
         }
+
+        try {
+            XposedHelpers.findAndHookMethod(
+                    permSvc,
+                    "checkUidPermission",
+                    int.class,
+                    String.class,
+                    String.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!shouldFilterCaller()) return;
+                            Object res = param.getResult();
+                            if (!(res instanceof Integer)
+                                    || ((Integer) res).intValue() != PackageManager.PERMISSION_GRANTED) {
+                                return;
+                            }
+                            if (param.args[0] instanceof Integer
+                                    && !isUidVisibleToCaller(((Integer) param.args[0]).intValue())) {
+                                param.setResult(PackageManager.PERMISSION_DENIED);
+                            }
+                        }
+                    });
+            Log.i(TAG, "Hooked PermissionService.checkUidPermission");
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to hook PermissionService.checkUidPermission: " + t);
+        }
     }
 
     private static void hookPackageManagerQueries(ClassLoader cl) {
@@ -199,6 +271,9 @@ public class RomFeatureHideHook implements IXposedHookLoadPackage {
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (sPmBase == null && param.thisObject != null) {
+                                sPmBase = param.thisObject;
+                            }
                             if (!shouldFilterCaller()) return;
                             // Allow a process to resolve its own package name (e.g. system/Lineage/OmniROM apps in Settings)
                             if (param.args[0] instanceof Integer
@@ -229,12 +304,75 @@ public class RomFeatureHideHook implements IXposedHookLoadPackage {
         }
 
         try {
+            XposedHelpers.findAndHookMethod(
+                    pmBase,
+                    "checkUidPermission",
+                    String.class,
+                    int.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (sPmBase == null && param.thisObject != null) {
+                                sPmBase = param.thisObject;
+                            }
+                            if (!shouldFilterCaller()) return;
+                            Object res = param.getResult();
+                            if (!(res instanceof Integer)
+                                    || ((Integer) res).intValue() != PackageManager.PERMISSION_GRANTED) {
+                                return;
+                            }
+                            if (param.args[1] instanceof Integer
+                                    && !isUidVisibleToCaller(((Integer) param.args[1]).intValue())) {
+                                param.setResult(PackageManager.PERMISSION_DENIED);
+                            }
+                        }
+                    });
+            Log.i(TAG, "Hooked IPackageManagerBase.checkUidPermission");
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to hook IPackageManagerBase.checkUidPermission: " + t);
+        }
+
+        try {
+            Class<?> ams = XposedHelpers.findClassIfExists("com.android.server.am.ActivityManagerService", cl);
+            if (ams != null) {
+                XposedHelpers.findAndHookMethod(
+                        ams,
+                        "checkPermissionForDevice",
+                        String.class,
+                        int.class,
+                        int.class,
+                        int.class,
+                        new XC_MethodHook() {
+                            @Override
+                            protected void afterHookedMethod(MethodHookParam param) {
+                                if (!shouldFilterCaller()) return;
+                                Object res = param.getResult();
+                                if (!(res instanceof Integer)
+                                        || ((Integer) res).intValue() != PackageManager.PERMISSION_GRANTED) {
+                                    return;
+                                }
+                                if (param.args[2] instanceof Integer
+                                        && !isUidVisibleToCaller(((Integer) param.args[2]).intValue())) {
+                                    param.setResult(PackageManager.PERMISSION_DENIED);
+                                }
+                            }
+                        });
+                Log.i(TAG, "Hooked ActivityManagerService.checkPermissionForDevice");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to hook ActivityManagerService.checkPermissionForDevice: " + t);
+        }
+
+        try {
             XposedBridge.hookAllMethods(
                     pmBase,
                     "getPackageInfo",
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (sPmBase == null && param.thisObject != null) {
+                                sPmBase = param.thisObject;
+                            }
                             if (!shouldFilterCaller()) return;
                             Object res = param.getResult();
                             if (!(res instanceof PackageInfo)) return;
