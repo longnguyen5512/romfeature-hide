@@ -12,8 +12,8 @@ android {
         applicationId = "com.fix.romfeatures"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "2.0"
     }
 
     // Keep signing with the repo-local keystore so the APK stays upgradeable in
@@ -84,8 +84,10 @@ kotlin {
 }
 
 dependencies {
-    // Legacy Xposed API: compile-time only, the framework (Vector/LSPosed) provides it.
-    compileOnly(libs.xposed.api)
+    // Modern Xposed API: compile-time only, the framework (Vector/LSPosed) provides it.
+    compileOnly(libs.libxposed.api)
+    // Module-app side of the framework link (XposedProvider + XposedServiceHelper).
+    implementation(libs.libxposed.service)
     // Hidden framework class the hook references; not in the public android.jar.
     compileOnly(project(":android-stubs"))
 }

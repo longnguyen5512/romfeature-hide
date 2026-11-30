@@ -1,10 +1,10 @@
-# The framework (Vector/LSPosed) loads the module through assets/xposed_init, which
-# names the entry class as a plain string, so R8 cannot see that reference.
--keep class * implements de.robv.android.xposed.IXposedHookLoadPackage { *; }
-
-# The Xposed API (and the hidden-framework stubs) are compile-only: the framework
-# provides the real classes at runtime, so R8 must not warn about or touch them.
--dontwarn de.robv.android.xposed.**
+# libxposed API rules (from https://github.com/libxposed/api): keep the entry class
+# that META-INF/xposed/java_init.list names, and rewrite that file if it is renamed.
+-dontwarn io.github.libxposed.annotation.**
+-adaptresourcefilecontents META-INF/xposed/java_init.list
+-keep,allowoptimization,allowobfuscation public class * extends io.github.libxposed.api.XposedModule {
+    public <init>();
+}
 -dontwarn android.content.pm.ParceledListSlice
 
 # Keep stack traces readable in `adb logcat` after renaming.

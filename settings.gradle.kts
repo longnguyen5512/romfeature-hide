@@ -11,14 +11,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        exclusiveContent {
-            forRepository {
-                maven("https://api.xposed.info/")
-            }
-            filter {
-                includeGroup("de.robv.android.xposed")
-            }
-        }
     }
 }
 
