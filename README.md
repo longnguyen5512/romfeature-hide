@@ -11,10 +11,10 @@ LSPosed / Vector module (`com.fix.romfeatures`) running in System Framework (`an
 ## Build
 
 ```bash
-./build.sh
+./gradlew exportApk
 ```
 
-Requires Android SDK Build-Tools `37.0.0` and `android-37.2` platform (`RomFeatureHide.apk` is signed with a local `debug.keystore` generated on first build).
+Requires the Android SDK (platform `android-37.2`, set `sdk.dir` in `local.properties` or `$ANDROID_HOME`) and JDK 25 (`JAVA_HOME`). `release` is minified with R8 (`app/proguard-rules.pro`). It is a standard Gradle Android project written in Kotlin (`app/` module), so it also opens in Android Studio. `RomFeatureHide.apk` is signed with the local, git-ignored `debug.keystore`.
 
 ## Usage
 

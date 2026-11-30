@@ -1,4 +1,6 @@
 build/
+.gradle/
+local.properties
 *.idsig
 debug.keystore
-.DS_Store
+.idea/

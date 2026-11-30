@@ -1,0 +1,13 @@
+[versions]
+agp = "9.5.3"
+# Newer than the 2.2.10 that AGP 9 bundles: only 2.2.20+ can target JVM 25.
+kotlin = "2.4.21"
+xposed-api = "82"
+
+[libraries]
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+# Legacy Xposed API (compile-only; Vector/LSPosed provides it at runtime).
+xposed-api = { module = "de.robv.android.xposed:api", version.ref = "xposed-api" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

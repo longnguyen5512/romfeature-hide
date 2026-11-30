@@ -4,20 +4,23 @@ This file provides guidance to Antigravity and other AI coding agents when worki
 
 ## Overview
 
-RomFeatureHide is an LSPosed / Vector (Xposed API) module with package `com.fix.romfeatures`. It runs inside `system_server` (scope `android` / `system`, set in `res/values/arrays.xml`) and hides custom-ROM features, permissions, and packages (`org.lineageos.*`, `org.omnirom.*`, `org.crdroid.*`, etc.) from third-party apps. It is one component of the Pixel 5 (`redfin`, Android 17 / API 37) stack described in `../pixel5-root-suite/`.
+RomFeatureHide is an LSPosed / Vector (Xposed API) module with package `com.fix.romfeatures`. It runs inside `system_server` (scope `android` / `system`, set in `app/src/main/res/values/arrays.xml`) and hides custom-ROM features, permissions, and packages (`org.lineageos.*`, `org.omnirom.*`, `org.crdroid.*`, etc.) from third-party apps. It is one component of the Pixel 5 (`redfin`, Android 17 / API 37) stack described in `../pixel5-root-suite/`.
 
-All the logic is in `src/com/fix/romfeatures/RomFeatureHideHook.java`, which is the entry point listed in `assets/xposed_init`.
+All the logic is in `app/src/main/kotlin/com/fix/romfeatures/RomFeatureHideHook.kt`, which is the entry point listed in `app/src/main/assets/xposed_init`.
 
 ## Build
 
 ```bash
-./build.sh   # → RomFeatureHide.apk
+./gradlew exportApk   # → RomFeatureHide.apk (copied to the repo root)
 ```
 
-There is no Gradle. The script runs aapt2 (manifest + `res/`), then `javac --release 11` against `android-37.2/android.jar` plus `stubs/`, then d8 (`--min-api 30`), zips `assets/`, and signs with `apksigner` using `debug.keystore`. The keystore is auto-generated if missing and is git-ignored. The script needs `$ANDROID_HOME` (defaults to `/Users/karrynguyen/Library/Android/sdk`) with build-tools `37.0.0` and platform `android-37.2`.
+A standard Gradle Android project (AGP 9.5.3, Gradle 9.9.2 via the wrapper, Kotlin 2.4.21, `compileSdk` 37.2, `minSdk` 26, `targetSdk` 37, JVM 25). The module is `app/`; sources live in `app/src/main/{kotlin,res,assets}`, so it also opens directly in Android Studio. The Xposed API is `compileOnly(libs.xposed.api)` (`de.robv.android.xposed:api:82`, repo `https://api.xposed.info/`). Versions live in the catalog `gradle/libs.versions.toml` (AGP, Kotlin, Xposed API), so it is never packaged and Vector/LSPosed supplies the real classes at runtime. The hook is written in Kotlin using AGP 9's built-in Kotlin, with KGP pinned to 2.4.21 in the root `buildscript` classpath (the 2.2.10 AGP bundles cannot target JVM 25). Three things keep the APK as small as the old Java one: R8 strips the unused stdlib from dex, `packaging.resources.excludes` drops the `kotlin/*.kotlin_builtins` metadata (about 12 KB that R8 does not remove), and `-Xno-param-assertions` / `-Xno-call-assertions` / `-Xno-receiver-assertions` skip the null-check intrinsics. Keep all three if you touch the build. `:android-stubs` is a compile-only `java-library` holding the hidden framework class `android.content.pm.ParceledListSlice`, which is missing from the public `android.jar`; it is also never packaged. Run Gradle on JDK 25 (e.g. `JAVA_HOME=$(ls -d ~/.gradle/jdks/*25*/*/Contents/Home | head -1) ./gradlew exportApk`; `JavaVersion.VERSION_25` fails on an older JDK). It needs `sdk.dir` in a git-ignored `local.properties` (or `$ANDROID_HOME`) with platform `android-37.2`.
 
-- `stubs/` holds compile-only declarations: the Xposed API (`de.robv.android.xposed.*`) and hidden framework classes such as `android.content.pm.ParceledListSlice`. d8 only receives `build/classes/com/**`, so the stubs never reach `classes.dex`. Keep new stubs outside `com/` or they will be dexed and shadow the framework or Xposed bridge classes at runtime.
-- The built `RomFeatureHide.apk` is **committed to git**. Rebuild it and commit it together with any source change.
+`release` is signed with the repo-local, git-ignored `debug.keystore` (same key as the old `build.sh` APKs, so the new APK installs over an old one without uninstalling). If that file is missing, Gradle falls back to `~/.android/debug.keystore` and the signature changes.
+
+`release` is minified with R8 and resource-shrunk (`isMinifyEnabled` + `isShrinkResources`, rules in `app/proguard-rules.pro`; the `xposed_scope` array survives because the manifest references it). `vcsInfo.include` is true only when `.git/HEAD` exists (a standalone clone): AGP then embeds the git commit in `META-INF/version-control-info.textproto` (about 200 bytes). Inside the suite's submodule checkout `.git` is a gitlink file, AGP cannot read it and fails the build if the option is forced on, so it stays off there. `dependenciesInfo` is off. The size floor is the APK v2 signing block, which is padded to 4096 bytes (about half of the file) and cannot be dropped: `targetSdk` >= 30 requires v2+ signing. R8 flags such as `-repackageclasses` / `-allowaccessmodification` and stripping debug attributes were measured and gave no gain (the latter made the dex larger), so they are not used. The rules keep every `IXposedHookLoadPackage` implementation by name, because `assets/xposed_init` references it only as a string; the hook callbacks are overrides of library methods, which R8 never renames. Hook targets are strings naming framework classes and methods, so obfuscation does not affect them. Any new class that the framework or reflection reaches by name needs its own `-keep` rule. Anonymous hook classes are renamed (`a`, `b`, ...), so read `app/build/outputs/mapping/release/mapping.txt` to de-obfuscate a stack trace.
+
+The built `RomFeatureHide.apk` is **committed to git**. Run `./gradlew exportApk` and commit it together with source changes.
 
 There are no tests. To verify on a device: install the APK, enable it in Vector with the System Framework scope, reboot, then check `adb logcat -s RomFeatureHide`. Every hook logs `Hooked ...` on success or `Failed to hook ...` on failure.
 
