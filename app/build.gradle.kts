@@ -14,7 +14,7 @@ android {
         targetSdk = 37
         val versionMajor = 2
         val versionMinor = 0
-        val versionPatch = 0
+        val versionPatch = 1
         val buildNumber = 0
         versionCode = versionMajor * 10000 + versionMinor * 100 + versionPatch * 10 + buildNumber
         versionName = "$versionMajor.$versionMinor.$versionPatch"

@@ -55,7 +55,7 @@ private fun isCustomRomPrefix(name: String?): Boolean {
         name == "com.android.frameworks.core.batterystatsviewer"
 }
 
-private fun getPackagesForUidRaw(targetUid: Int): Array<String?>? {
+private fun getPackagesForUidRaw(targetUid: Int, clearIdentity: Boolean = true): Array<String?>? {
     var pmBase = sPmBase
     if (pmBase == null) {
         try {
@@ -68,6 +68,7 @@ private fun getPackagesForUidRaw(targetUid: Int): Array<String?>? {
     if (pmBase == null) return null
 
     sInRawUidLookup.set(true)
+    val token = if (clearIdentity) Binder.clearCallingIdentity() else 0L
     return try {
         var m = sGetPackagesForUidMethod
         if (m == null) {
@@ -80,6 +81,7 @@ private fun getPackagesForUidRaw(targetUid: Int): Array<String?>? {
     } catch (_: Throwable) {
         null
     } finally {
+        if (clearIdentity) Binder.restoreCallingIdentity(token)
         sInRawUidLookup.set(false)
     }
 }
@@ -90,8 +92,13 @@ private fun isUidVisibleToCaller(targetUid: Int): Boolean {
     if (targetUid % 100000 < 10000) return true
     if (targetUid == callingUid) return true
 
-    val pkgs = getPackagesForUidRaw(targetUid) ?: return true
-    return pkgs.any { it != null && !isCustomRomPrefix(it) }
+    val pkgs = getPackagesForUidRaw(targetUid, clearIdentity = true)
+    if (pkgs != null && pkgs.none { it != null && !isCustomRomPrefix(it) }) return false
+
+    // Also reflect caller-scoped hiding (e.g. HMA-OSS or Package Visibility) so
+    // checkUidPermission matches getPackagesForUid(targetUid).
+    val callerPkgs = getPackagesForUidRaw(targetUid, clearIdentity = false)
+    return callerPkgs != null && callerPkgs.isNotEmpty()
 }
 
 private fun shouldFilterCaller(): Boolean {
